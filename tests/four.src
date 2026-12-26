@@ -1,0 +1,68 @@
+from pathlib import Path
+import os,sys,json,tempfile,time
+from copy import deepcopy
+sys.path.insert(0,str((Path(__import__('os').environ.get('VG_STAGE','build/stage'))/'app/VideoGog.pyz').resolve()))
+root=Path(tempfile.mkdtemp(prefix='prod-',dir=Path.cwd()))
+os.environ.update(DRAMA_TESTING='1',DRAMA_WORKBENCH_DATA=str(root))
+import project_store as db,studio,agent as a,reel,reel_media as rm,media,versions,maintenance
+questions=["用现有女主和老宅场景，做一条 60 秒竖屏悬疑短剧。开头三秒抓住人，结尾留反转。先给我两个思路，别急着生成。","采用第二版，但让母亲先听见钥匙声。优先复用素材，按这版出一个能看的样片。","这里节奏太慢。只改第 7 镜最后两秒，人物、对白和总时长不变。先用本地剪辑试两版，别重新生成视频。","为什么你推荐 B？只用 B 的画面，声音保留原版。把我不喜欢频繁推镜这一点记到这个项目里。"]
+def new(title='余声'):
+    global pid
+    p=db.create(dict(title=title,brief='回乡路上，女儿收到十年前的家书。',mode='manual',ratio='9:16',target_ms=60000));pid=p['id']
+    studio.asset(p,'人物','乔宁',detail='女主，红色外衣，红伞');studio.asset(p,'场景','老宅',detail='雨夜，门缝透出灯光')
+    db.save(p)
+def op(cmd,**kw):return a.operate(pid,dict(op=cmd,**kw))
+def payload(q='',**kw):
+    x=op('read')
+    return dict(dict(route='mock',session='main',question=q,version=x['version'],memoryVersion=x['memoryVersion'],rev=x['rev'],allowNew=True,script=True,options=dict(mode='studio'),ids=[s['id'] for s in db.get(pid)['shots']],permit=dict(illustrate=True)),**kw)
+def start(q,**kw):
+    b=payload(q,**kw);x=op('preview',**b);return op('start',confirm=True,token=x['token'],route=b['route'])
+def wait(expected='done'):
+    seen=''
+    for _ in range(4000):
+        x=op('read');r=x['last']
+        if r['events'] and seen!=str(r['events'][-1]):
+            seen=str(r['events'][-1]);print(r['round'],r['events'][-1]['label'],r['events'][-1]['info'][:80],flush=True)
+        if pid not in a.ACTIVE:
+            assert r['state']==expected,(r['state'],r['message'],r['events'][-2:])
+            assert not [e for e in r['events'] if e.get('ok') is False],[(e['info'][:180]) for e in r['events'] if e.get('ok') is False]
+            return x
+        time.sleep(.11)
+    raise AssertionError('timeout')
+def run(q,**kw):
+    start(q,**kw);return wait()
+def choose():
+    x=op('read');return op('adopt',**payload(),run=x['desk']['run'],confirm=True)
+
+new();Path('last-test').write_text(str(root)+'\n'+pid)
+s=run(questions[0])
+assert len(s['desk']['ideas'])==2 and not db.get(pid)['shots'] and not s['last']['permit']['used']
+print('PASS ideas',flush=True)
+s=run(questions[1])
+assert s['desk']['selected']==2 and s['desk']['pending'] and not db.get(pid)['shots']
+first=s['desk']['film'];print('SAMPLE',first['qc']['video'],flush=True)
+assert first['qc']['frames']==1800 and first['qc']['video']['audio'] and first['qc']['video']['duration_ms']==60000
+choose();old=db.get(pid)
+assert len(old['shots'])==12 and old['shots'][0]['speaker']=='母亲' and first['qc']['subtitleCount']==12
+print('PASS sample + adoption',flush=True)
+s=run(questions[2],playhead=20200)
+assert s['last']['conflict'] and not s['desk'].get('ab')
+s=run(questions[2],playhead=33100)
+ab=s['desk']['ab'];assert (ab['start'],ab['end'])==(32000,34000)
+assert old==db.get(pid)
+print('PASS conflict, A/B',flush=True)
+s=run(questions[3])
+assert s['desk']['choice']=='B' and '频繁推镜' in s['pins']
+film=s['desk']['film'];print('CHANGED',film['rendered'],flush=True)
+assert film['qc']['audio']['pcm']==first['qc']['audio']['pcm'] and film['rendered']==['S07'] and film['qc']['frames']==1800
+choose();p=db.get(pid);assert p['shots'][6]['selected']!=old['shots'][6]['selected'] and p['master']['sha256']==film['sha256']
+assert all(x==y for x,y in zip(p['shots'],old['shots']) if x['id']!='S07') and p['shots'][6]['caption']==old['shots'][6]['caption']
+s=run('只解释为什么选 B')
+assert db.get(pid)==p and len(s['last']['ops'])==1 and s['last']['ops'][0]['tool']=='read_production'
+print('PASS B, PCM, only S07, discussion and pins',flush=True)
+db.write_json(Path('sample-index.json'),dict(root=str(root),pid=pid,first=first,ab=ab,film=film))
+versions.operate(pid,dict(op='undo',rev=p['rev']));assert db.get(pid)['shots']==old['shots']
+versions.operate(pid,dict(op='redo',rev=db.get(pid)['rev']));assert db.get(pid)['shots']==p['shots']
+clone=maintenance.restore(maintenance.backup(pid,dict(rev=db.get(pid)['rev'])))['id']
+assert db.get(clone)['master']['sha256']==film['sha256']
+print('PASS undo/redo, backup and restore')

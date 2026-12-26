@@ -1,0 +1,44 @@
+exec(__import__('pathlib').Path('tests/four.src').read_text('utf8').split('new();Path')[0])
+import filmset,subprocess,hashlib
+new('信使挥手 · 已存片场复用')
+p=db.get(pid)
+tags=filmset.control(pid,dict(op='demo',rev=p['rev']))['ids']
+p=db.get(pid)
+assert len(p['models'])==2
+plan=filmset.validate(p,dict(camera=[dict(t=0,distance=5.6,pan=-.26,fov=38,height=1.25,focus=1),dict(t=100,distance=5.1,pan=-.26,fov=38,height=1.4,focus=1)],set=1,
+ tracks=[dict(asset=tags[0],motion=tags[1],size=1.78,keys=[dict(t=0,x=-.22,r=12),dict(t=100,x=-.22,r=12)]),
+ dict(asset='parcel',size=.58,keys=[dict(t=0,x=.43,y=-.17,r=-10)])]))
+s=studio.add(p,title='月台告别',action='信使挥手',length_ms=3000,filmset=plan)
+db.save(p)
+per=dict(illustrate=True,hybrid=True,blender=True,redraw=True,maxBlender=1)
+z=run('让导演安排制作，检查交接结果',permit=per)
+row=z['desk']['routing']['rows'][0]
+print('RIG',row)
+assert row['blocking']=='已存片场' and row['imagePass']==['first','last'] and len(set(row['frames']))>=2
+assert db.get(pid)==p
+folder=db.project_dir(pid)
+data=dict(root=str(root),pid=pid,row=row)
+db.write_json(Path('rig-result.json'),data)
+def reopen(f):
+ dst=root/'inspection.json'
+ script="""import bpy,json
+s=bpy.context.scene
+assert s.camera and s.frame_end>=3
+rigs=[o for o in s.objects if o.type=='ARMATURE']
+def sample(i):
+ s.frame_set(i)
+ return [tuple(round(x,4) for x in o.matrix_world.translation) for o in s.objects]+[tuple(round(x,4) for x in b.tail) for rig in rigs for b in rig.pose.bones]
+fs=[sample(i) for i in [1,45,90]]
+d=dict(objects=len(s.objects),rigs=len(rigs),camera=s.camera.name,engine=s.render.engine,frames=s.frame_end,changed=sum(x!=y or y!=z for x,y,z in zip(*fs)),missing=len(bpy.utils.blend_paths(absolute=True)))
+open("""+repr(str(dst))+""",'w').write(json.dumps(d))"""
+ result=subprocess.run([str(filmset.exe()),'-b','--factory-startup','--disable-autoexec','--offline-mode',str(f),'--python-exit-code','5','--python-expr',script],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=60,creationflags=subprocess.CREATE_NO_WINDOW)
+ assert not result.returncode,result.stdout[-450:]
+ d=db.read_json(dst);print('REOPEN',d);assert d['engine']=='BLENDER_WORKBENCH' and d['frames']==90 and d['changed']>1
+ return d
+data['reopen']=reopen(folder/row['blend'])
+assert data['reopen']['rigs']>=1
+hy=db.read_json(Path('hybrid-result.json'))
+q=Path(hy['root'])/'projects'/hy['pid']
+data['handoff']=reopen(q/hy['desk']['routing']['rows'][1]['blend'])
+db.write_json(Path('rig-result.json'),data)
+print('PASS import GLB + BVH, reuse, redraw, re-open two editable .blend and inspect world transform changes')

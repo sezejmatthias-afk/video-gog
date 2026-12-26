@@ -1,0 +1,56 @@
+exec(__import__('pathlib').Path('tests/four.src').read_text('utf8').split('new();Path')[0])
+from unittest.mock import patch
+import shotroute as h, filmset, reel_cloud
+baseper=dict(hybrid=True,illustrate=True,blender=True,maxBlender=1)
+def begin():
+ new('边界');p=db.get(pid)
+ for text,camera in [('举杯','固定近景'),('转身离开','中景'),('物品交接','跟拍'),('两人拥抱','近景')]:
+  studio.add(p,title=text,action=text,camera=camera,length_ms=1000)
+ p['shots'][3]['locked']=True
+ db.save(p)
+ return p
+def view(q='按每镜制作',**kw):
+ return op('preview',**payload(q,permit={**baseper,**kw}))
+def routes(x):return [r['route'] for r in x['production']['routing']['rows']]
+def blocked(f):
+ try:f()
+ except db.UserError:return
+ raise AssertionError('expected denial')
+p=begin()
+for q in ['只讨论，不要生成','请只用现有选片直接剪辑','导出镜头卡','只解释为什么选 B']:
+ x=view(q);assert 'shoot_routes' not in [item['name'] for item in x['registry']],q
+assert routes(view())==['api','blender','hold','hold']
+assert routes(view(blender=False))==['api','hold','hold','hold']
+assert routes(view('不用 Blender'))==['api','hold','hold','hold']
+assert routes(view('只渲染三帧，不生成视频',maxBlender=2))==['local','local','hold','hold']
+assert routes(view(routes={'S01':'hold','S02':'api','S03':'local'}))==['hold','api','local','hold']
+assert routes(view(locks=['S02']))==['api','hold','blender','hold']
+blocked(lambda:view(routes={'S67':'api'}))
+blocked(lambda:view(maxBlender=41))
+blocked(lambda:view(services=[dict(kind='video')]))
+assert not db.read_json(reel_cloud.ledger(pid),[]) and db.get(pid)==p
+print('PASS discussion, edit-only, permissions, pin, cap, protected and unscoped denial')
+def fails(*args,**kwargs):raise db.UserError('没有找到本机 Blender')
+with patch.object(filmset,'run',side_effect=fails) as render,patch.object(reel_cloud,'perform',side_effect=AssertionError('no external')) as client:
+ z=run('按每镜执行',permit=dict(baseper,routes={'S01':'hold'}))
+ rows=z['desk']['routing']['rows'];print([(x['shot'],x['state']) for x in rows])
+ assert render.call_count==1 and client.call_count==0 and rows[1]['state']=='error' and rows[2]['state']=='hold'
+ assert db.get(pid)==p and not z['desk']['pending']
+print('PASS no paid fallback after missing executable')
+p=begin()
+with patch.object(filmset,'run',side_effect=fails) as render:
+ z=run('逐镜处理',permit=dict(baseper,maxBlender=3,routes={'S01':'hold'},stop='遇到错误立即停'))
+ assert render.call_count==1 and z['desk']['routing']['rows'][2]['state']=='hold'
+p=begin()
+z=run('逐镜处理',permit=dict(baseper,maxBlender=0))
+assert z['desk']['pending'] and not db.get(pid)['shots'][0]['selected']
+q=db.get(pid);q['shots'][0]['title']='手工修改';db.save(q)
+blocked(choose)
+assert db.get(pid)['shots'][0]['title']=='手工修改'
+print('PASS stop on error, preserved partial result and stale adoption refusal')
+p=begin()
+s=p['shots'][0]
+s['stage']={'count':2,'set':2,'prop':3,'frames':[dict(pan=.1,height=1.5,focus=1,yaw=12,distance=6,fov=38,actors=[dict(x=i*.55,z=-.1,rot=20,pose=0,arm=0,head=0) for i in (-1,1)]) for _ in range(3)]}
+plan,kind=h.blocking(p,s)
+assert plan['set']==2 and plan['camera'][1]['pan']==.1 and len(plan['tracks'])==3
+print('PASS three-pose WebGL stage conversion')

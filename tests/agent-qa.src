@@ -1,0 +1,143 @@
+from pathlib import Path
+import sys,os,tempfile,time,json
+d=tempfile.TemporaryDirectory(dir=Path.cwd(),prefix='qa-');os.environ.update(DRAMA_WORKBENCH_DATA=d.name,DRAMA_TESTING='1')
+sys.path.insert(0,str((Path(__import__('os').environ.get('VG_STAGE','build/stage'))/'app/VideoGog.pyz').resolve()))
+import project_store as db,studio,agent as a, agcontext as ctx,agwire,agtools
+p=db.create(dict(title='试验',mode='manual',brief='雨中，信使来到站台。'));pid=p['id']
+for n in range(3):studio.add(p,'试验分镜'+str(n),action='递给女孩一封信')
+db.save(p)
+def op(cmd,**kw):return a.operate(pid,dict(op=cmd,**kw))
+def default():
+    state=op('read')
+    return dict(route='mock',ids=['S01','S02'],question='帮我补齐这两镜缺失的提示词和机位',version=state['version'],memoryVersion=state['memoryVersion'],rev=state['rev'])
+def start(q):
+    pack=op('preview',**q)
+    return op('start',route=q['route'],token=pack['token'],confirm=True)
+def wait():
+    for _ in range(500):
+        if not a.ACTIVE:return op('read')['last']
+        time.sleep(.025)
+    raise AssertionError('timeout')
+
+def rejected(fn,why=''):
+    try:fn()
+    except db.UserError as e:
+        assert why in str(e),str(e)
+        return
+    raise AssertionError('denial expected: '+why)
+def run(q,expect):
+    start(q);r=wait()
+    assert r['state']==expect,(r['state'],r['message'],r['round'],r['calls'])
+    return r
+
+import maintenance,versions,subprocess
+def dbcheck():
+    return a.session(pid,'main')
+pins='持续条件：主角青衣，拒绝新增人物；信封在右手。'
+op('memory',**default(),pins=pins,summary='')
+def long(n):
+    return '试验目标第%02d次，保留暗号【重复滚动】。'%n+'风'*35000+'最终条件%d'%n
+for i in range(1,11):
+    q=dict(default(),question=long(i),options=dict(mode='talk',rounds=1))
+    before=op('read')
+    pack=op('estimate',**q)
+    assert pack['meter']['estimate']<100000 and pack['meter']['window']==128000
+    assert op('read')['version']==before['version']
+    r=run(q,'done')
+    assert r['meter']['estimate']<100000
+    assert op('source',seq=i)['turn']['q']==long(i)
+s=op('read')
+assert s['seq']==10 and s['total']>=4 and s['summary'] and s['pins']==pins and s['cut']>=4
+for e in s['events']:assert e['before']>=100000>e['after']>0
+print('PASS 100k repeated, 10 tasks, compressions',s['total'],'pairs',[(e['before'],e['after']) for e in s['events']])
+assert op('archive',search='第01次')['items'][0]['q']==long(1)
+assert op('archive',limit=2)['next']==8
+child=f"""import sys;sys.path.insert(0,{sys.path[0]!r})
+import agent,project_store
+s=agent.operate({pid!r},dict(op='read'))
+assert s['total']=={s['total']} and s['seq']==10 and not s['busy'] and s['pins']=={pins!r}
+"""
+subprocess.run([sys.executable,'-X','utf8','-c',child],check=True)
+new=op('new',title='新分支')
+assert new['seq']==0 and new['pins']==pins and not new['summary']
+empty=db.create(dict(title='隔离',mode='manual'))
+assert not a.operate(empty['id'],dict(op='read'))['pins']
+clone=maintenance.restore(maintenance.backup(pid,{'rev':db.get(pid)['rev']}))['id']
+cloned=a.operate(clone,dict(op='read'))
+assert cloned['foreign'] and cloned['total']==s['total'] and cloned['seq']==s['seq']
+assert a.operate(clone,dict(op='source',seq=1))['turn']['q']==long(1)
+print('PASS raw archive, search, new process, pins, session/project isolation, backup & restore')
+small=dict(default(),options=dict(window=8192,output=1024))
+meter=op('estimate',**small)['meter']
+assert meter['limit']==6912 and meter['estimate']<6912 and meter['before']>6912,meter
+rejected(lambda:op('preview',**dict(small,question='山'*12000)),'过长')
+rejected(lambda:ctx.options(dict(window=4096,output=4096)))
+rejected(lambda:op('preview',**dict(default(),options=dict(budget=1024))),'预算')
+rejected(lambda:op('preview',**dict(default(),ids=['S09'])))
+rejected(lambda:op('preview',**dict(default(),vision=True)))
+rejected(lambda:op('preview',**dict(default(),session='../escape')))
+print('PASS 8192 input limit',meter['limit'],'oversize fixed input, bad budgets, mock images, unknown shots rejected')
+pid=clone
+ticket=op('preview',**default())['token']
+rejected(lambda:op('start',token=ticket,route='api',confirm=True))
+rejected(lambda:op('start',token=ticket,route='mock',confirm=False))
+pk=op('start',token=ticket,route='mock',confirm=True)
+assert op('start',token=ticket,route='mock',confirm=True)['run']==pk['run']
+op('pause',run=pk['run'])
+time.sleep(.47)
+assert op('read')['last']['state']=='paused'
+rejected(lambda:maintenance.backup(pid,{'rev':db.get(pid)['rev']}))
+op('cancel',run=pk['run'])
+assert wait()['state']=='cancelled' and op('read')['seq']==11
+run(dict(default(),options=dict(tools=1)),'limit')
+r=run(dict(default(),options=dict(rounds=3,tools=2)),'limit')
+assert r['calls']==2 and r['round']==2
+original=agwire.send
+def keep_going(t,items,blocks,remaining):
+    t['r']['opt']['rounds']=8
+    try:return original(t,items,blocks,remaining)
+    finally:t['r']['opt']['rounds']=3
+agwire.send=keep_going
+r=run(dict(default(),options=dict(rounds=3)),'limit')
+agwire.send=original
+assert r['round']==3 and r['edits'] and not db.get(pid)['shots'][0]['camera']
+op('preview',**dict(default(),checkpoint=r['id']))
+q=default();start(q)
+x=db.get(pid);x['shots'][1]['locked']=True;x['shots'][2]['approved']=True;x['shots'][0]['sound']='原声';db.save(x)
+assert wait()['state']=='stale'
+rejected(lambda:op('preview',**q))
+print('PASS replay, budget, preview binding, pause, cancel, checkpoint, concurrent version guard')
+q=dict(default(),options=dict(mode='auto'),ids=['S01','S02','S03'])
+r=run(q,'done')
+shots=db.get(pid)['shots']
+assert r['applied']==3 and shots[0]['sound']=='原声' and shots[0]['image_prompt']
+assert not shots[1]['camera'] and not shots[2]['camera']
+versions.operate(pid,dict(op='undo',rev=db.get(pid)['rev']))
+assert not db.get(pid)['shots'][0]['image_prompt']
+r=run(dict(default(),options=dict(mode='auto',format='json'),question='把动作改成走向车站'),'review')
+assert r['edits'] and not r['edits'][0]['safe']
+rejected(lambda:op('apply',**default(),run=r['id'],items=[dict(i=0),dict(i=0)],confirm=True))
+op('dismiss',**default(),run=r['id'])
+assert db.get(pid)['shots'][0]['action']=='递给女孩一封信'
+print('PASS safe fill only, preserved existing/locked/approved, undo, JSON mock, write review and dismiss')
+state=dbcheck()
+state['last']['state']='running'
+a.save(pid,'main',state)
+assert op('read')['last']['state']=='interrupted' and not a.ACTIVE
+print('PASS restart interrupted task marked, no automatic resubmission')
+n=op('read')['seq']
+r=run(dict(default(),question='只讨论',options=dict(rounds=1)),'done')
+assert op('read')['seq']==n+2 and op('source',seq=n+1)['task']['state']=='interrupted'
+print('PASS interrupted record preserved upon next task')
+test=ctx.empty()
+test['recent']=[dict(q='每轮的连续性约束'+str(i)+'保留雨后的街道。'+'景'*1400,a='第三话待核对。',scope='S01',seq=i) for i in range(1,61)]
+def measure():return ctx.tokens(ctx.history(test))+1900
+old=measure();current=ctx.fit(test,ctx.DEFAULTS,measure)
+assert old>=100000 and 70000<=current<=80000 and test['recent'][-1]['seq']==60 and '保留雨后' in test['summary'],(old,current)
+print('PASS ordinary 60-turn sliding context, target 70% to 80%:',old,current)
+fixed=ctx.empty()
+assert ctx.fit(fixed,ctx.DEFAULTS,lambda:101000)==101000 and not fixed['total']
+rejected(lambda:a.ensure_fit(ctx.meter(ctx.DEFAULTS,101000)),'过长')
+assert ctx.cap(ctx.options(dict(window=100000,threshold=100000,output=10000)))==88000
+print('PASS cannot compress fixed input, no progress stops and output budget counted once')
+d.cleanup()

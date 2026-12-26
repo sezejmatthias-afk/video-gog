@@ -1,0 +1,9 @@
+exec(__import__('pathlib').Path('tests/four.src').read_text('utf8').split('new();Path')[0])
+import shotroute,shutil
+new('窗边的信 · 逐镜验收')
+p=db.get(pid)
+p['target_ms']=12000
+for title,act,camera,kind in [('雨声','安静的车站空镜','固定远景','rain'),('信封','两个人相向靠近，母亲将信递给女儿，女儿接过信','固定双人中景','key'),('犹豫','母亲沉默，望向窗外','面部特写','mother'),('背影','女儿转身走向出口','后退跟拍','walk')]:
+ s=studio.add(p,title=title,action=act,camera=camera,animatic=kind,length_ms=3000,scene='车站')
+db.save(p)
+db.write_json(Path('hybrid-ui.json'),dict(root=str(root),pid=pid))

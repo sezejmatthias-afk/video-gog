@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#fcfdff">
+  <link rel="icon" href="/favicon.ico">
+  <title>Video Gog · 短剧工作台</title>
+  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/app.js" defer></script>
+  <script src="/story.js" defer></script>
+  <script src="/direct.js" defer></script>
+  <script src="/edit.js" defer></script>
+  <script src="/guide.js" defer></script>
+  <link rel="stylesheet" href="/room.css">
+  <script src="/room.js" defer></script>
+  <script src="/timeline.js" defer></script>
+  <link rel="stylesheet" href="/upgrade.css">
+  <script src="/upgrade.js" defer></script>
+  <link rel="stylesheet" href="/crew.css">
+  <script src="/crew.js" defer></script>
+  <script src="/stage.js" defer></script>
+  <link rel="stylesheet" href="/film.css">
+  <script src="/film.js" defer></script>
+  <link rel="stylesheet" href="/notes.css">
+  <script src="/notes.js" defer></script>
+  <link rel="stylesheet" href="/paint.css">
+  <script src="/paint.js" defer></script>
+  <link rel="stylesheet" href="/agent.css">
+  <script src="/agent.js" defer></script>
+  <script src="/run.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="rail" aria-label="工作台导航">
+      <button class="brand" data-action="home"><img src="/mark.svg" alt="" width="36" height="36"><span>短剧工作台</span></button>
+      <button class="new-project" data-action="new"><span aria-hidden="true">＋</span> 新建项目</button>
+      <nav class="rail-links">
+        <button data-action="home" data-nav="home"><span class="nav-icon" aria-hidden="true">⌂</span> 工作台</button>
+        <button data-action="jobs" data-nav="jobs"><span class="nav-icon" aria-hidden="true">◷</span> 任务记录</button>
+        <button data-action="help" data-nav="help"><span>使用说明</span></button>
+        <button data-action="settings" data-nav="settings"><span class="nav-icon" aria-hidden="true">⚙</span> 生成设置</button>
+      </nav>
+      <div class="rail-section"><span>最近项目</span><div id="recent" class="rail-projects"></div></div>
+      <div class="rail-footer"><span class="status-dot" aria-hidden="true"></span><span id="runtime-status">连接本地运行环境</span></div>
+    </aside>
+    <main id="main" tabindex="-1">
+      <div class="loading">正在读取本地项目…</div>
+    </main>
+  </div>
+  <dialog id="notebook" aria-labelledby="notes-heading"></dialog>
+  <div id="toast" hidden role="status"></div>
+  <dialog id="compare-dialog" aria-label="候选画面对比"></dialog>
+  <dialog id="popup"></dialog><div id="mention" hidden></div>
+  <input id="media-picker" type="file" hidden>
+</body>
+</html>

@@ -1,0 +1,37 @@
+exec(__import__('pathlib').Path('tests/four.src').read_text('utf8').split('new();Path')[0])
+import shotroute,shutil
+new('窗边的信 · 逐镜验收')
+p=db.get(pid)
+p['target_ms']=12000
+for title,act,camera,kind in [('雨声','安静的车站空镜','固定远景','rain'),('信封','两个人相向靠近，母亲将信递给女儿，女儿接过信','固定双人中景','key'),('犹豫','母亲沉默，望向窗外','面部特写','mother'),('背影','女儿转身走向出口','后退跟拍','walk')]:
+ s=studio.add(p,title=title,action=act,camera=camera,animatic=kind,length_ms=3000,scene='车站')
+db.save(p)
+per=dict(illustrate=True,hybrid=True,blender=True,redraw=False,maxBlender=3)
+b=payload('只讨论，先给我两个思路',permit=per)
+x=op('preview',**b)
+assert 'shoot_routes' not in [k['name'] for k in x['registry']]
+b=payload('请逐镜完成这四个镜头的样片，先预演再合片。',permit=per)
+x=op('preview',**b)
+assert [i['route'] for i in x['production']['routing']['rows']]==['api','blender','api','blender']
+assert 'shoot_routes' in [k['name'] for k in x['registry']]
+assert db.get(pid)==p
+op('start',confirm=True,token=x['token'],route=b['route'])
+z=wait()
+print('RESULTS',z['last']['answer'],z['desk'].get('routing',{}).get('rows'))
+assert db.get(pid)==p and z['desk']['pending']
+rows=z['desk']['routing']['rows']
+assert [r['state'] for r in rows]==['mock']*4 and [r['attachments'] for r in rows]==[[],['first','last'],[],['first','last']]
+assert len(z['mediaJobs'])==0 and not z['last']['permit']['used']
+assert z['desk']['film']['qc']['frames']==360
+detail=dict(root=str(root),pid=pid,desk=z['desk'])
+db.write_json(Path('hybrid-result.json'),detail)
+choose()
+q=db.get(pid)
+assert all(s['selected'] for s in q['shots']) and q['shots'][1]['filmset'] and q['shots'][3]['last']
+versions.operate(pid,dict(op='undo',rev=q['rev']))
+assert db.get(pid)['shots']==p['shots']
+versions.operate(pid,dict(op='redo',rev=db.get(pid)['rev']))
+q=db.get(pid)
+x=op('preview',**payload('请出片',permit=per))
+assert all(i['route']=='reuse' for i in x['production']['routing']['rows'])
+print('PASS hybrid preview, actual render, Mock, adoption and undo, reuse')

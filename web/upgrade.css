@@ -1,0 +1,105 @@
+/* 3.1, compact controls and revision review */
+.version-tools{display:inline-flex;align-items:center;gap:2px;padding:1px 4px;border:1px solid var(--line);border-radius:9px;background:white}
+.version-tools button[data-action=history-edit]{font:19px/1 "Segoe UI Symbol",sans-serif;border:0;border-radius:6px;background:transparent;color:#164d46;min-width:31px;min-height:30px}
+.version-tools button[data-action=history-edit]:hover{background:var(--mist)}
+.version-tools .btn{font-weight:600;min-height:28px;padding-inline:6px}
+.bread .actions{gap:6px;flex-wrap:wrap}
+#popup .report,#popup .form,#popup .notice{overflow-wrap:anywhere}
+#popup .form,#popup .notice{margin-top:12px}
+#popup .form label{min-width:0}
+#popup .form .btn{justify-self:start}
+#popup .report strong{overflow-wrap:anywhere;min-width:0}
+.candidate-preview{width:100%;height:min(59dvh,620px);background:#112326;border-radius:12px;margin-top:15px;object-fit:contain}
+.plan-summary{padding:14px 16px;margin:15px 0 3px;background:#edf7f3;border-radius:9px;color:var(--accent-dark)}
+.change-row{display:grid;grid-template-columns:minmax(56px,auto) 1fr auto 1fr;gap:18px;align-items:center;border-bottom:1px solid var(--line);padding:15px 10px;line-height:1.75}
+.change-row div{overflow-wrap:anywhere;min-width:0;white-space:pre-wrap}
+.change-row div:last-child{color:var(--accent-dark);font-weight:600}
+.plan-pair{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.plan-pair video{display:block;object-fit:contain;width:100%;height:clamp(175px,35dvh,400px);background:#10252d;border-radius:8px;margin:8px 0}
+#plan-watch:not(:empty){margin-top:12px;padding:12px 0;color:var(--faint)}
+#director .panel>.row:first-child{position:sticky;top:0;z-index:2;background:white;padding-block:6px}
+#director .panel>.row:first-child .btn{flex-shrink:0}
+@media(max-width:1240px){#director{top:var(--drawer-top,66px);max-height:calc(100dvh - var(--drawer-top,66px) - 14px)}}
+@media(max-width:620px){
+ .bread{padding:7px 0;gap:5px;align-items:center}
+ .bread>.actions{gap:3px;justify-content:flex-end}
+ .bread>.actions>.btn{padding-inline:7px}
+ .bread .version-tools .btn{font-size:12px}
+ .bread .version-tools button[data-action=history-edit]{min-width:23px;font-size:17px}
+ .version-tools{gap:0;padding-inline:2px}
+ #director{--drawer-top:149px}
+ .change-row{display:flex;flex-wrap:wrap;gap:5px 12px}
+ .change-row strong{width:100%}
+ .plan-pair{gap:6px}
+}
+
+/* Reserve a hit target throughout drawer reflow on resize. */
+@media(max-width:1240px){.stage>.bread{position:relative;z-index:9}}
+
+/* Service editor */
+.service-page{padding-bottom:48px}
+.service-tabs{margin:18px 0 20px;gap:8px;flex-wrap:wrap}
+.service-layout{display:grid;grid-template-columns:minmax(215px,26%) minmax(0,1fr);align-items:start;gap:20px}
+.provider-list{display:grid;gap:15px}
+.provider-list>.row{border-bottom:1px solid var(--line);padding-bottom:10px}
+.provider-list .btn.inline{padding-inline:0}
+.provider-item{padding:11px;display:grid;text-align:left;border:1px solid var(--line);border-radius:9px;gap:4px;background:white;color:var(--ink);min-width:0;overflow-wrap:anywhere}
+.provider-item span{font-weight:650}.provider-item small{color:var(--faint)}
+.provider-item[aria-pressed=true],.provider-item:hover{border-color:var(--accent);background:var(--mist)}
+.service-help{border-left:2px solid var(--accent);padding-left:10px;margin:5px 0}
+.service-layout>.service-editor{margin:0;padding:22px}
+#model-form.form{gap:14px}
+#model-form .pair{gap:14px;min-width:0}
+#model-form input,#model-form select,#advice-form select{min-width:0;max-width:100%}
+#model-form label{font-size:13px;line-height:1.5}
+#model-form details{margin-top:2px}
+.protocol-field{min-inline-size:0;margin:0;padding:0;border:none}
+.protocol-field legend{color:var(--faint);font-size:13px;margin-bottom:6px;padding:0}
+.protocol-field>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(202px,100%),1fr));gap:14px}
+#model-form .wire-option{grid-template-columns:18px minmax(0,1fr);align-items:center;gap:1px 10px;cursor:pointer;line-height:1.45;border:1px solid var(--line);border-radius:9px;padding:11px 14px;background:#fafcfb}
+#model-form .wire-option input{grid-row:span 2;min-height:0;width:16px;height:16px;accent-color:var(--accent);margin:0;padding:0;cursor:pointer}
+.wire-option span{font-weight:650;font-size:15px;color:var(--ink)}
+.wire-option code{font-size:12px;color:var(--faint)}
+#model-form .wire-option:has(input:checked){border-color:var(--accent);background:var(--mist)}
+.wire-option:has(input:checked) span{color:var(--accent-dark)}
+.api-preview{white-space:pre-wrap;padding:9px 13px;font:12px/1.65 Consolas,monospace;border-radius:7px;background:#f2f6f5;color:#355850;overflow-wrap:anywhere}
+.model-pick{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;padding-top:4px}
+.model-pick h2 small{font-weight:400;font-size:12px;color:var(--faint);margin-left:4px}
+.model-search,.manual-model{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:end}
+.model-search{grid-template-columns:minmax(90px,1fr) minmax(0,2fr) auto}
+.model-search .btn.inline{min-height:36px}
+.model-search label,#advice-model-box label{grid-template-columns:minmax(0,1fr)}
+.model-pick button:disabled{opacity:.55;cursor:default}
+.model-save{padding-top:14px;border-top:1px solid var(--line)}
+.model-save .btn{min-width:115px}
+#model-result{margin:0}#model-result.model-error{color:var(--red)}
+#advice-form{grid-template-columns:minmax(0,1fr)}
+@media(max-width:1060px){
+ .service-layout{grid-template-columns:minmax(0,1fr);gap:12px}
+ .provider-list{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+ .provider-list>.row{gap:10px;border:0;padding-bottom:0}
+ .provider-list button.provider-item{max-width:100%}
+ .provider-item small:last-child,.provider-list .service-help{display:none}
+}
+@media(max-width:650px){
+ .service-layout>.service-editor{padding:14px}
+ #model-form .pair{grid-template-columns:minmax(0,1fr);gap:9px}
+ .model-search{grid-template-columns:minmax(0,1fr) auto}
+ .model-search>label:first-child{grid-column:1/-1}
+ .service-tabs{gap:6px;margin:11px 0}
+ .protocol-field>div{gap:6px}
+ .service-page .row{flex-wrap:wrap}
+}
+
+@media(min-width:1061px) and (max-height:865px){
+ .service-page .topline{min-height:42px}
+ .service-tabs{margin:9px 0 13px}
+ .service-layout>.service-editor{padding:15px 19px}
+ #model-form.form{gap:9px}
+ #model-form .wire-option{padding-block:7px}
+ .api-preview{padding-block:6px}
+ .model-pick{gap:6px}
+ .model-save{padding-top:9px}
+ .service-page{padding-bottom:16px}
+}
+

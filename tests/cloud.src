@@ -1,0 +1,130 @@
+from pathlib import Path
+import os,sys,json,tempfile,time
+from copy import deepcopy
+sys.path.insert(0,str((Path(__import__('os').environ.get('VG_STAGE','build/stage'))/'app/VideoGog.pyz').resolve()))
+root=Path(tempfile.mkdtemp(prefix='prod-',dir=Path.cwd()))
+os.environ.update(DRAMA_TESTING='1',DRAMA_WORKBENCH_DATA=str(root))
+import project_store as db,studio,agent as a,reel,reel_media as rm,media,versions,maintenance
+questions=["用现有女主和老宅场景，做一条 60 秒竖屏悬疑短剧。开头三秒抓住人，结尾留反转。先给我两个思路，别急着生成。","采用第二版，但让母亲先听见钥匙声。优先复用素材，按这版出一个能看的样片。","这里节奏太慢。只改第 7 镜最后两秒，人物、对白和总时长不变。先用本地剪辑试两版，别重新生成视频。","为什么你推荐 B？只用 B 的画面，声音保留原版。把我不喜欢频繁推镜这一点记到这个项目里。"]
+def new(title='余声'):
+    global pid
+    p=db.create(dict(title=title,brief='回乡路上，女儿收到十年前的家书。',mode='manual',ratio='9:16',target_ms=60000));pid=p['id']
+    studio.asset(p,'人物','乔宁',detail='女主，红色外衣，红伞');studio.asset(p,'场景','老宅',detail='雨夜，门缝透出灯光')
+    db.save(p)
+def op(cmd,**kw):return a.operate(pid,dict(op=cmd,**kw))
+def payload(q='',**kw):
+    x=op('read')
+    return dict(dict(route='mock',session='main',question=q,version=x['version'],memoryVersion=x['memoryVersion'],rev=x['rev'],allowNew=True,script=True,options=dict(mode='studio'),ids=[s['id'] for s in db.get(pid)['shots']],permit=dict(illustrate=True)),**kw)
+def start(q,**kw):
+    b=payload(q,**kw);x=op('preview',**b);return op('start',confirm=True,token=x['token'],route=b['route'])
+def wait(expected='done'):
+    seen=''
+    for _ in range(4000):
+        x=op('read');r=x['last']
+        if r['events'] and seen!=str(r['events'][-1]):
+            seen=str(r['events'][-1]);print(r['round'],r['events'][-1]['label'],r['events'][-1]['info'][:80],flush=True)
+        if pid not in a.ACTIVE:
+            assert r['state']==expected,(r['state'],r['message'],r['events'][-2:])
+            assert not [e for e in r['events'] if e.get('ok') is False],[(e['info'][:180]) for e in r['events'] if e.get('ok') is False]
+            return x
+        time.sleep(.11)
+    raise AssertionError('timeout')
+def run(q,**kw):
+    start(q,**kw);return wait()
+def choose():
+    x=op('read');return op('adopt',**payload(),run=x['desk']['run'],confirm=True)
+
+import base64,threading,http.server,services,wire,reel_art,reel_cloud,artdesk,io
+from PIL import Image
+data=json.loads(Path('sample-index.json').read_text('utf8'))
+project=Path(data['root'])/'projects'/data['pid'];real=json.loads((project/'project.json').read_text('utf8'))
+movie=project/db.active_variant(real['shots'][0])['asset']
+reel_art.score(root/'cue.wav',2.3,'effect',[.3])
+png=artdesk.png(Image.new('RGBA',(512,512),(7,210,190,255)))
+count={};steps=[];inbox=[];tasks=0;calls=[]
+def tool(k,**kw):return (k,kw)
+def send(k,sid='S01',target='first',prompt='灯光'):
+ return tool('media_service',kind=k,shot=sid,target=target,prompt=prompt)
+poll=tool('poll_media',shot='S01',remote='test0008')
+class H(http.server.BaseHTTPRequestHandler):
+ def log_message(self,*a):pass
+ def out(self,data):
+  b=data if isinstance(data,bytes) else json.dumps(data).encode()
+  self.send_response(200);self.send_header('Content-Length',str(len(b)));self.end_headers();self.wfile.write(b)
+ def do_GET(self):
+  global tasks
+  if self.path.startswith('/mock.mp4'):return self.out(movie.read_bytes())
+  assert self.path.endswith('/test0008'),self.path
+  tasks+=1
+  return self.out(dict(id='bad' if tasks==2 else 'test0008',status='pending' if tasks==1 else 'completed',content=dict(video_url=base+'/mock.mp4?signature=MOCK_ONLY')))
+ def do_POST(self):
+  raw=self.rfile.read(int(self.headers['Content-Length']));path=self.path
+  count[path]=count.get(path,0)+1
+  if path.endswith('/chat/completions'):
+   d=json.loads(raw);inbox.append(d)
+   step=steps.pop(0) if steps else []
+   ret=[dict(id='call_%d_%d'%(len(inbox),j),type='function',function=dict(name=k,arguments=json.dumps(args))) for j,(k,args) in enumerate(step)]
+   return self.out(dict(choices=[dict(finish_reason='tool_calls' if ret else 'stop',message=dict(content='' if ret else '检查回执并给出可复核候选。',tool_calls=ret))]))
+  calls.append(path)
+  if path.endswith('images/edits') or path.endswith('images/generations'):
+   if path.endswith('edits'):assert b'mask.png' in raw
+   return self.out(dict(data=[dict(b64_json=base64.b64encode(png).decode())]))
+  if path.endswith('/audio/speech'):return self.out((root/'cue.wav').read_bytes())
+  if path.endswith('/audio/transcriptions'):
+   assert b'speech.wav' in raw and b'RIFF' in raw
+   return self.out(dict(text='门外是雨。'))
+  if path.endswith('/analyze'):
+   obj=json.loads(raw);kind=obj['kind']
+   assert obj['media'].startswith('data:'+dict(vision='image/png',audio='audio/wav',motion='video/mp4')[kind]+';base64,')
+   if obj.get('prompt')=='触发未知':return self.out(dict(missing='no result'))
+   return self.out(dict(text='本机模拟证据 '+kind))
+  assert path.endswith('/tasks'),path
+  return self.out(dict(id='test0008'))
+httpd=http.server.ThreadingHTTPServer(('127.0.0.1',0),H)
+threading.Thread(target=httpd.serve_forever,daemon=True).start()
+base='http://127.0.0.1:%d'%httpd.server_port
+def setup(group,protocol,k):
+ return services.save(dict(group=group,name=group+'演练',protocol=protocol,model=k,models=[k],base=base+'/v1'))['saved']
+provider=setup('文本',wire.CHAT,'text')
+allProfiles=[dict(id=setup(g,v[0],k),model=k,kind=k,price=10,count=2) for k,(g,v) in reel_cloud.KINDS.items()]
+def go(script,fail=False,**kw):
+ global steps
+ steps=script
+ params=dict(dict(route='api',provider=provider,model='text',permit=dict(limit=10,budget=110,services=allProfiles),options=dict(mode='studio',rounds=14,window=128000)),**kw)
+ start('处理当前镜头，按授权分析片段与声音。',**params)
+ for j in range(1400):
+  if pid not in a.ACTIVE:break
+  time.sleep(.06)
+ x=op('read');r=x['last']
+ print('RUN',r['state'],r['message'],[(e['tool'],e['state']) for e in r.get('ops',[])],calls,tasks)
+ if not fail:
+  print([(e['label'],e['info'][:160]) for e in r['events'] if e.get('ok') is False])
+  assert r['state']=='done' and not steps and all(e['state'] in ('ok','waiting','reused') for e in r['ops']),r['events'][-2:]
+ return x
+new('协议演练');p=db.get(pid);s=studio.add(p,'门外',length_ms=3000,action='钥匙落下',caption='那是谁？');db.save(p)
+x=go([[tool('read_production')],[send('image'),send('tts')],[send('video')],[poll],[poll],[send('asr'),send('vision'),send('motion'),send('audio')],[tool('inspect_frame',shot='S01',at=600),tool('render_cut',tier='preview')],[tool('review_cut')]],True)
+r=x['last'];ops=r['ops'];print('states:',[(e['state'],e.get('result','')[:90]) for e in ops])
+assert tasks==3 and calls.count('/v1/contents/generations/tasks')==1 and len(calls)==7
+assert [e['state'] for e in ops if e['tool']=='poll_media']==['waiting','ok'] and r['permit']['reserved']==70
+assert rm.path(p,x['desk']['frames'][0]['image']).stat().st_size>100
+assert len(x['desk']['opinions'])==3 and x['desk']['film']['qc']['frames']==90
+assert len(x['mediaJobs'])==7 and all(x['billed'] is None for x in x['mediaJobs'])
+choose();p=db.get(pid);s=p['shots'][0];assert s['voice'] and s['caption']=='门外是雨。' and s['selected']
+print('PASS seven service groups, same job polling after out-of-order response, MP4+WAV+caption binding, 3 modalities, render')
+y=go([[send('image',prompt='改亮局部')]],focus='S01',rect=[.25,.25,.6,.6]);assert 'images/edits' in calls[-1];choose()
+print('PASS protected mask edit via multipart')
+before=len(calls)
+z=go([[send('audio'),send('motion')]],True,permit=dict(limit=3,budget=10,services=allProfiles))
+assert len(calls)==before+1 and z['last']['ops'][-1]['state']=='failed'
+assert 'MOCK_ONLY' not in json.dumps(z)
+print('PASS priced budget blocked second request, signed URL stays private')
+m=op('settle',**payload(),receipt=z['mediaJobs'][-1]['id'],action='bill',bill=12,confirm=True)
+assert m['mediaJobs'][-1]['billed']==12
+print('PASS explicit bill, local three-frame extraction')
+before=len(calls)
+x=go([[send('audio',prompt='触发未知')],[send('audio',prompt='不许重发')]],True)
+assert len(calls)==before+1 and x['mediaJobs'][-1]['status']=='unknown' and x['last']['ops'][-1]['state']=='failed'
+m=op('settle',**payload(),receipt=x['mediaJobs'][-1]['id'],action='failed',confirm=True)
+assert m['mediaJobs'][-1]['status']=='failed'
+print('PASS unknown outcome blocks resubmission, manual reconciliation')
+httpd.shutdown()
